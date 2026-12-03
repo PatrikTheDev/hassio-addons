@@ -1,0 +1,135 @@
+name: Addon-HyperHDR
+
+on:
+  pull_request:
+    paths:
+      - addon-hyperhdr/**
+      - addon-hyperhdr/download-hyperhdr.sh
+      - .github/workflows/addon-hyperhdr.yml
+      - .github/scripts/update-hyperhdr-version.sh
+  push:
+    branches:
+      - main
+    paths:
+      - addon-hyperhdr/**
+      - addon-hyperhdr/download-hyperhdr.sh
+      - .github/workflows/addon-hyperhdr.yml
+      - .github/scripts/update-hyperhdr-version.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+
+env:
+  ARCHITECTURES: '["amd64", "aarch64"]'
+  IMAGE_NAME: addon-hyperhdr
+  REGISTRY_PREFIX: ghcr.io/patrikthedev
+
+jobs:
+  validate:
+    name: Validate HyperHDR release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        name: Validate version and release assets
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'PyYAML==6.0.2'
+          version="$(python3 -c 'import yaml; print(yaml.safe_load(open("addon-hyperhdr/config.yaml"))["version"])')"
+          test -n "$version"
+          test "$version" = "22.0.0"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          release="$(curl --fail --location --silent --show-error \
+            "https://api.github.com/repos/awawa-dev/HyperHDR/releases/tags/v${version}.0")"
+          jq -e --arg version "$version" '
+            .assets | map(.name) | index("HyperHDR-\($version).bookworm-x86_64.tar.gz") != null and
+            index("HyperHDR-\($version).bookworm-aarch64.tar.gz") != null
+          ' <<< "$release" >/dev/null
+
+          bash -n addon-hyperhdr/download-hyperhdr.sh
+          bash -n .github/scripts/update-hyperhdr-version.sh
+          python3 - <<'PY'
+          import yaml
+
+          with open("addon-hyperhdr/config.yaml") as config_file:
+              config = yaml.safe_load(config_file)
+          with open("addon-hyperhdr/translations/en.yaml") as translation_file:
+              translations = yaml.safe_load(translation_file)
+
+          assert config["arch"] == ["amd64", "aarch64"]
+          assert config["host_network"] is True
+          assert "ports" not in config
+          assert "ports_description" not in config
+          assert config["image"] == "ghcr.io/patrikthedev/addon-hyperhdr"
+          assert config["webui"] == "http://[HOST]:[PORT:8090]"
+          assert config["options"]["admin_password"] == ""
+          assert config["schema"]["admin_password"] == "password?"
+          assert translations["configuration"]["admin_password"]["name"]
+          assert translations["configuration"]["admin_password"]["description"]
+          PY
+          python3 -m unittest discover -s addon-hyperhdr/tests -p 'test_*.py'
+
+  prepare:
+    name: Prepare build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs:
+      - validate
+      - prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: home-assistant/builder/actions/build-image@2026.06.0
+        with:
+          arch: ${{ matrix.arch }}
+          context: addon-hyperhdr
+          image: ${{ matrix.image }}
+          image-tags: ${{ needs.validate.outputs.version }}
+          version: ${{ needs.validate.outputs.version }}
+          labels: |
+            io.hass.type=app
+            io.hass.name=HyperHDR
+            io.hass.description=HyperHDR is an open-source ambient lighting implementation with HDR tone mapping, based on Hyperion. This add-on is not supported or endorsed by the HyperHDR project and may not work with hardware capture cards or LED devices due to limitations of containers
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          container-registry: ghcr.io
+          container-registry-username: ${{ github.actor }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          push: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+
+  publish:
+    name: Publish multi-architecture manifest
+    needs:
+      - validate
+      - build
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ needs.validate.outputs.version }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+          container-registry: ghcr.io
+          container-registry-username: ${{ github.actor }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}

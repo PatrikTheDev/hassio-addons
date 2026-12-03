@@ -1,15 +1,18 @@
 # AGENTS.md
 
-This repository contains Home Assistant add-ons for Hyperion.NG, OpenCode, and OpenChamber.
+This repository contains Home Assistant add-ons for Hyperion.NG, HyperHDR, OpenCode, and OpenChamber.
 Use this file as the primary guide for agentic coding work here.
 
 ## Repo Overview
 
-- Add-on paths: `addon-hyperion-ng/`, `addon-opencode/`, `addon-openchamber/`
+- Add-on paths: `addon-hyperion-ng/`, `addon-hyperhdr/`, `addon-opencode/`, `addon-openchamber/`
 - Core metadata: `repository.json`
 - Hyperion config: `addon-hyperion-ng/config.yaml`
 - Hyperion container definition: `addon-hyperion-ng/Dockerfile`
 - Hyperion runtime entrypoint: `addon-hyperion-ng/run.sh`
+- HyperHDR config: `addon-hyperhdr/config.yaml`
+- HyperHDR container definition: `addon-hyperhdr/Dockerfile`
+- HyperHDR runtime entrypoint: `addon-hyperhdr/run.sh`
 - OpenCode config: `addon-opencode/config.yaml`
 - OpenCode build metadata: `addon-opencode/build.yaml`
 - OpenCode container definition: `addon-opencode/Dockerfile`
@@ -18,7 +21,7 @@ Use this file as the primary guide for agentic coding work here.
 - OpenChamber build metadata: `addon-openchamber/build.yaml`
 - OpenChamber container definition: `addon-openchamber/Dockerfile`
 - OpenChamber runtime entrypoint: `addon-openchamber/rootfs/etc/services.d/openchamber/run`
-- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `.github/scripts/*`
+- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `addon-hyperhdr/download-hyperhdr.sh`, `.github/scripts/*`
 
 ## Build / Lint / Test Commands
 
@@ -32,6 +35,12 @@ Use the scripts below for validation and smoke testing.
 
 - Validate the Hyperion aarch64 build:
   `docker buildx build --pull --platform linux/arm64 --build-arg BUILD_VERSION=2.2.1 --build-arg BUILD_ARCH=aarch64 --output type=cacheonly addon-hyperion-ng`
+
+- Build the HyperHDR image for amd64:
+  `docker buildx build --pull --platform linux/amd64 --build-arg BUILD_VERSION=22.0.0 --build-arg BUILD_ARCH=amd64 --load -t local/addon-hyperhdr:22.0.0-amd64 addon-hyperhdr`
+
+- Validate the HyperHDR aarch64 build:
+  `docker buildx build --pull --platform linux/arm64 --build-arg BUILD_VERSION=22.0.0 --build-arg BUILD_ARCH=aarch64 --output type=cacheonly addon-hyperhdr`
 
 - Build OpenCode add-on image for a single architecture:
   `./.github/scripts/build-opencode.sh amd64`
@@ -58,6 +67,11 @@ There is no formal test suite. Use the download script to validate release asset
 Examples:
 - `mkdir -p /tmp/hyperion-test`
 - `./addon-hyperion-ng/download-hyperion.sh 2.2.1 amd64 /tmp/hyperion-test`
+- `./addon-hyperhdr/download-hyperhdr.sh 22.0.0 amd64 /tmp/hyperhdr-test`
+
+Offline unit tests (need `PyYAML==6.0.2`):
+- `python3 -m unittest discover -s addon-hyperion-ng/tests -p 'test_*.py'`
+- `python3 -m unittest discover -s addon-hyperhdr/tests -p 'test_*.py'`
 
 ### Version Update Helper
 
@@ -65,6 +79,9 @@ Examples:
   `./.github/scripts/update-hyperion-version.sh`
 
 This script reads and atomically updates the top-level version in `addon-hyperion-ng/config.yaml`.
+
+- Update the HyperHDR add-on version from the newest stable (`vX.Y.Z.0`) GitHub release:
+  `./.github/scripts/update-hyperhdr-version.sh`
 
 ## Code Style Guidelines
 
@@ -131,8 +148,9 @@ This script reads and atomically updates the top-level version in `addon-hyperio
 
 ## CI / GitHub Actions
 
-- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-opencode.yml`, `addon-openchamber.yml`
+- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-hyperhdr.yml`, `addon-opencode.yml`, `addon-openchamber.yml`
 - Hyperion CI validates the configured release assets, builds each supported architecture, and publishes a generic manifest only from `main` pushes.
+- HyperHDR CI follows the same pattern and publishes `ghcr.io/patrikthedev/addon-hyperhdr`.
 - CI uses helper scripts in `.github/scripts/`.
 
 ## Cursor / Copilot Rules
